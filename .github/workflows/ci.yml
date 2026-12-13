@@ -1,0 +1,47 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  scrollback:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          path: scrollback
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: NousResearch/hermes-agent
+          ref: 0d1146454c1f98757ec420f14ab480c29dc8367e
+          path: hermes
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          version: '0.13.1'
+          enable-cache: false
+      - name: Install pinned Hermes and locked runtime
+        working-directory: hermes
+        run: uv sync --frozen --no-dev --python 3.14.9
+      - name: Archive tests
+        working-directory: scrollback
+        run: ../hermes/.venv/bin/python -B -m unittest discover -s tests -v
+      - name: Validate native plugin
+        working-directory: scrollback
+        run: HERMES_HOME="$RUNNER_TEMP/validation" ../hermes/.venv/bin/hermes plugins validate . --json
+      - name: Compare A, B, C and deferred C
+        working-directory: scrollback
+        shell: bash
+        run: |
+          probe() {
+            env -i PATH=/usr/bin:/bin TMPDIR="$RUNNER_TEMP" PYTHONPATH="$GITHUB_WORKSPACE/hermes" \
+              ../hermes/.venv/bin/python -B tests/probe.py "$@"
+          }
+          probe A
+          probe B
+          probe C
+          probe C --bridge
